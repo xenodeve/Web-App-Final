@@ -40,422 +40,1361 @@ src/
     └── ProductList.jsx
 ```
 
-## 1. Base API Service Configuration
+## 1. Base API Service Configuration (TypeScript Implementation)
 
-```javascript
-// services/api.js
-const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || 'http://localhost:3001/api';
+```tsx
+// services/api.ts - TypeScript API Client Configuration
 
-// HTTP Client configuration
+// Type definitions สำหรับ API responses และ configurations
+interface ApiResponse<T = any> {
+  data: T;                          // ข้อมูลที่ได้จาก API
+  success: boolean;                 // สถานะการทำงานของ API
+  message?: string;                 // ข้อความแจ้งเตือน (ถ้ามี)
+  errors?: Record<string, string>;  // Error messages จาก validation
+}
+
+// Interface สำหรับ HTTP request configuration
+interface RequestConfig {
+  method: string;                   // HTTP method (GET, POST, PUT, etc.)
+  headers: Record<string, string>;  // HTTP headers
+  body?: string;                    // Request body (สำหรับ POST/PUT)
+}
+
+// Type สำหรับ HTTP methods
+type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+// Type สำหรับ custom headers
+type CustomHeaders = Record<string, string>;
+
+// Environment configuration with type safety
+const API_BASE_URL: string = process.env.REACT_APP_API_BASE_URL || 'http://localhost:3001/api';
+
+// HTTP Client Class พร้อม TypeScript types
 class ApiClient {
+  private baseURL: string;                      // Base URL สำหรับ API
+  private defaultHeaders: Record<string, string>; // Default headers ทุก request
+
   constructor() {
-    this.baseURL = API_BASE_URL;
-    this.defaultHeaders = {
-      'Content-Type': 'application/json',
+    this.baseURL = API_BASE_URL;                // กำหนด base URL
+    this.defaultHeaders = {                     // กำหนด default headers
+      'Content-Type': 'application/json',       // ระบุ content type เป็น JSON
     };
   }
 
-  // Get auth token from localStorage
-  getAuthToken() {
-    return localStorage.getItem('authToken');
+  // ฟังก์ชันดึง authentication token จาก localStorage
+  private getAuthToken(): string | null {
+    return localStorage.getItem('authToken');   // ดึง token ที่เก็บไว้ใน browser
   }
 
-  // Build headers with authentication
-  buildHeaders(customHeaders = {}) {
-    const headers = { ...this.defaultHeaders, ...customHeaders };
+  // ฟังก์ชันสร้าง headers พร้อม authentication
+  private buildHeaders(customHeaders: CustomHeaders = {}): Record<string, string> {
+    const headers = { ...this.defaultHeaders, ...customHeaders }; // รวม default และ custom headers
     
-    const token = this.getAuthToken();
+    const token = this.getAuthToken();          // ดึง auth token
     if (token) {
-      headers.Authorization = `Bearer ${token}`;
+      headers.Authorization = `Bearer ${token}`; // เพิ่ม Authorization header
     }
     
     return headers;
   }
 
-  // Build full URL
-  buildUrl(endpoint) {
-    return `${this.baseURL}${endpoint}`;
+  // ฟังก์ชันสร้าง complete URL จาก endpoint
+  private buildUrl(endpoint: string): string {
+    return `${this.baseURL}${endpoint}`;        // รวม base URL กับ endpoint
   }
 
-  // Generic request method
-  async request(method, endpoint, data = null, customHeaders = {}) {
-    const url = this.buildUrl(endpoint);
-    const headers = this.buildHeaders(customHeaders);
+  // Generic request method พร้อม comprehensive error handling
+  async request<T = any>(
+    method: HttpMethod,                         // HTTP method
+    endpoint: string,                           // API endpoint
+    data: any = null,                          // Request data
+    customHeaders: CustomHeaders = {}           // Custom headers
+  ): Promise<T> {
+    const url: string = this.buildUrl(endpoint); // สร้าง complete URL
+    const headers = this.buildHeaders(customHeaders); // สร้าง headers
 
-    const config = {
-      method: method.toUpperCase(),
-      headers,
+    const config: RequestConfig = {             // กำหนด request configuration
+      method: method.toUpperCase(),             // แปลง method เป็น uppercase
+      headers,                                  // ใส่ headers
     };
 
-    // Add body for POST, PUT, PATCH requests
+    // เพิ่ม request body สำหรับ POST, PUT, PATCH
     if (data && ['POST', 'PUT', 'PATCH'].includes(method.toUpperCase())) {
-      config.body = JSON.stringify(data);
+      config.body = JSON.stringify(data);       // แปลง data เป็น JSON string
     }
 
     try {
-      const response = await fetch(url, config);
+      const response: Response = await fetch(url, config); // ส่ง HTTP request
       
-      // Handle different response types
-      const contentType = response.headers.get('Content-Type');
-      let responseData;
+      // จัดการ response types ที่แตกต่างกัน
+      const contentType: string | null = response.headers.get('Content-Type');
+      let responseData: any;
       
       if (contentType && contentType.includes('application/json')) {
-        responseData = await response.json();
+        responseData = await response.json();   // Parse JSON response
       } else {
-        responseData = await response.text();
+        responseData = await response.text();   // Parse text response
       }
 
-      if (!response.ok) {
+      if (!response.ok) {                      // ตรวจสอบ HTTP status
         throw new ApiError(
-          responseData.message || 'Request failed',
-          response.status,
-          responseData
+          responseData.message || 'Request failed', // Error message
+          response.status,                      // HTTP status code
+          responseData                          // Response data
         );
       }
 
-      return responseData;
+      return responseData as T;                 // Return typed response
     } catch (error) {
       if (error instanceof ApiError) {
-        throw error;
+        throw error;                            // Re-throw API errors
       }
       
-      // Network or other errors
+      // จัดการ Network errors และ errors อื่นๆ
       throw new ApiError(
-        'Network error occurred',
-        0,
-        { originalError: error.message }
+        'Network error occurred',               // Generic network error message
+        0,                                      // Status 0 สำหรับ network errors
+        { originalError: (error as Error).message } // เก็บ original error
       );
     }
   }
 
-  // HTTP Methods
-  get(endpoint, customHeaders) {
-    return this.request('GET', endpoint, null, customHeaders);
+  // HTTP Methods พร้อม TypeScript generics สำหรับ type-safe responses
+  async get<T = any>(endpoint: string, customHeaders: CustomHeaders = {}): Promise<T> {
+    return this.request<T>('GET', endpoint, null, customHeaders); // GET request ไม่ต้องมี body
   }
 
-  post(endpoint, data, customHeaders) {
-    return this.request('POST', endpoint, data, customHeaders);
+  async post<T = any>(endpoint: string, data: any, customHeaders: CustomHeaders = {}): Promise<T> {
+    return this.request<T>('POST', endpoint, data, customHeaders); // POST request พร้อม data
   }
 
-  put(endpoint, data, customHeaders) {
-    return this.request('PUT', endpoint, data, customHeaders);
+  async put<T = any>(endpoint: string, data: any, customHeaders: CustomHeaders = {}): Promise<T> {
+    return this.request<T>('PUT', endpoint, data, customHeaders); // PUT request สำหรับ update ทั้งหมด
   }
 
-  patch(endpoint, data, customHeaders) {
-    return this.request('PATCH', endpoint, data, customHeaders);
+  async patch<T = any>(endpoint: string, data: any, customHeaders: CustomHeaders = {}): Promise<T> {
+    return this.request<T>('PATCH', endpoint, data, customHeaders); // PATCH request สำหรับ partial update
   }
 
-  delete(endpoint, customHeaders) {
-    return this.request('DELETE', endpoint, null, customHeaders);
+  async delete<T = any>(endpoint: string, customHeaders: CustomHeaders = {}): Promise<T> {
+    return this.request<T>('DELETE', endpoint, null, customHeaders); // DELETE request ไม่ต้องมี body
   }
 
-  // File upload method
-  async uploadFile(endpoint, file, additionalData = {}) {
-    const formData = new FormData();
-    formData.append('file', file);
+  // File upload method พร้อม TypeScript types และ progress tracking
+  async uploadFile<T = any>(
+    endpoint: string,                           // Upload endpoint
+    file: File,                                // File object ที่จะ upload
+    additionalData: Record<string, string> = {} // ข้อมูลเพิ่มเติมที่จะส่งไปด้วย
+  ): Promise<T> {
+    const formData = new FormData();            // สร้าง FormData สำหรับ multipart upload
+    formData.append('file', file);              // เพิ่ม file เข้าไปใน form
     
-    // Add additional data to form
-    Object.keys(additionalData).forEach(key => {
-      formData.append(key, additionalData[key]);
+    // เพิ่มข้อมูลเพิ่มเติมลงใน form
+    Object.entries(additionalData).forEach(([key, value]) => {
+      formData.append(key, value);              // เพิ่มแต่ละ field ลงใน form
     });
 
-    const token = this.getAuthToken();
-    const headers = {};
+    const token = this.getAuthToken();          // ดึง authentication token
+    const headers: Record<string, string> = {}; // สร้าง headers object
     if (token) {
-      headers.Authorization = `Bearer ${token}`;
+      headers.Authorization = `Bearer ${token}`; // เพิ่ม auth header
     }
-    // Don't set Content-Type for FormData - browser will set it with boundary
+    // ไม่ต้องกำหนด Content-Type สำหรับ FormData - browser จะกำหนดให้พร้อม boundary
 
     try {
-      const response = await fetch(this.buildUrl(endpoint), {
-        method: 'POST',
-        headers,
-        body: formData,
+      const response: Response = await fetch(this.buildUrl(endpoint), {
+        method: 'POST',                         // Upload ใช้ POST method
+        headers,                                // ส่ง headers
+        body: formData,                         // ส่ง FormData
       });
 
-      if (!response.ok) {
+      if (!response.ok) {                      // ตรวจสอบ response status
         const errorData = await response.json();
         throw new ApiError(
-          errorData.message || 'Upload failed',
-          response.status,
-          errorData
+          errorData.message || 'Upload failed', // Error message
+          response.status,                      // HTTP status
+          errorData                            // Error data
         );
       }
 
-      return await response.json();
+      return await response.json() as T;       // Return typed response
     } catch (error) {
       if (error instanceof ApiError) {
-        throw error;
+        throw error;                            // Re-throw API errors
       }
-      throw new ApiError('Upload failed', 0, { originalError: error.message });
+      throw new ApiError(
+        'Upload failed',                        // Generic upload error
+        0, 
+        { originalError: (error as Error).message }
+      );
     }
   }
 }
 
-// Custom Error class
+// Custom Error class พร้อม TypeScript types
 class ApiError extends Error {
-  constructor(message, status, data) {
-    super(message);
-    this.name = 'ApiError';
-    this.status = status;
-    this.data = data;
+  public readonly name: string = 'ApiError'; // Error type identifier
+  public readonly status: number;             // HTTP status code
+  public readonly data: any;                  // Additional error data
+
+  constructor(
+    message: string,                          // Error message
+    status: number,                           // HTTP status code
+    data: any = null                          // Additional error information
+  ) {
+    super(message);                           // เรียก parent constructor
+    this.status = status;                     // กำหนด HTTP status
+    this.data = data;                         // กำหนดข้อมูลเพิ่มเติม
+    
+    // Maintain proper stack trace (สำหรับ debugging)
+    if (Error.captureStackTrace) {
+      Error.captureStackTrace(this, ApiError);
+    }
+  }
+
+  // Helper method สำหรับตรวจสอบ error type
+  public isClientError(): boolean {
+    return this.status >= 400 && this.status < 500; // 4xx errors
+  }
+
+  public isServerError(): boolean {
+    return this.status >= 500 && this.status < 600; // 5xx errors
+  }
+
+  public isNetworkError(): boolean {
+    return this.status === 0;                 // Network connectivity issues
   }
 }
 
-// Create singleton instance
-const apiClient = new ApiClient();
+// Create singleton instance - ใช้ instance เดียวทั่วทั้งแอป
+const apiClient: ApiClient = new ApiClient();
 
-export { apiClient, ApiError };
+// Export types และ instances
+export { TokenManager };
+```
+
+### แผนผังการทำงาน Authentication Flow
+```
+Authentication Flow Architecture:
+┌─────────────────────────────────────────────────────────────┐
+│                    User Login Process                       │
+├─────────────────────────────────────────────────────────────┤
+│ 1. User submits credentials (email + password)             │
+│ 2. Frontend validates input format                         │
+│ 3. Send POST request to /auth/login                        │
+│ 4. Backend validates credentials against database          │
+│ 5. Generate JWT access token + refresh token               │
+│ 6. Return tokens + user data to frontend                   │
+│ 7. Store tokens in localStorage                            │
+│ 8. Redirect user to dashboard/protected area               │
+└─────────────────────────────────────────────────────────────┘
+           ↓
+┌─────────────────────────────────────────────────────────────┐
+│                  Token Management                           │
+├─────────────────────────────────────────────────────────────┤
+│ Access Token (JWT)   │ Refresh Token                        │
+│ • Short-lived (15m)  │ • Long-lived (7 days)               │
+│ • Contains user info │ • Used to get new access tokens     │
+│ • Sent in headers    │ • Stored securely                   │
+│ • Auto-expires       │ • Can be revoked                    │
+└─────────────────────────────────────────────────────────────┘
+           ↓
+┌─────────────────────────────────────────────────────────────┐
+│                  API Request Cycle                          │
+├─────────────────────────────────────────────────────────────┤
+│ 1. Check if access token exists and is valid               │
+│ 2. If expired → use refresh token to get new access token  │
+│ 3. Add Authorization header: Bearer <access_token>          │
+│ 4. Send API request                                         │
+│ 5. Handle responses:                                        │
+│    • 200: Success → process data                           │
+│    • 401: Unauthorized → redirect to login                 │
+│    • 403: Forbidden → show access denied                   │
+│    • 500: Server error → show error message               │
+└─────────────────────────────────────────────────────────────┘
+           ↓
+┌─────────────────────────────────────────────────────────────┐
+│                    Logout Process                           │
+├─────────────────────────────────────────────────────────────┤
+│ 1. User clicks logout button                               │
+│ 2. Send POST request to /auth/logout                       │
+│ 3. Backend invalidates refresh token                       │
+│ 4. Clear all tokens from localStorage                      │
+│ 5. Redirect to login page                                  │
+│ 6. Reset application state                                  │
+└─────────────────────────────────────────────────────────────┘
+
+Security Best Practices:
+┌─────────────────────────────────────────────────────────────┐
+│                  Security Considerations                    │
+├─────────────────────────────────────────────────────────────┤
+│ • Store tokens in localStorage (not sessionStorage)        │
+│ • Implement automatic token refresh                        │
+│ • Use HTTPS for all authentication requests                │
+│ • Validate tokens on every protected route                 │
+│ • Implement proper error handling                          │
+│ • Clear sensitive data on logout                           │
+│ • Use strong password policies                             │
+│ • Implement rate limiting for login attempts               │
+└─────────────────────────────────────────────────────────────┘
 export default apiClient;
 ```
 
-## 2. Service Modules
+### แผนผังการทำงาน API Client Architecture
+```
+API Client Architecture Flow:
+┌─────────────────────────────────────────────────────────────┐
+│                    React Component                          │
+├─────────────────────────────────────────────────────────────┤
+│ • User interactions (button clicks, form submissions)      │
+│ • State management (loading, error, data)                  │
+│ • UI rendering and updates                                  │
+└─────────────────────────────────────────────────────────────┘
+           ↓ API Call
+┌─────────────────────────────────────────────────────────────┐
+│                    API Client Layer                        │
+├─────────────────────────────────────────────────────────────┤
+│ • Request configuration (headers, auth, URL building)      │
+│ • TypeScript type safety and validation                    │
+│ • Error handling and response processing                   │
+│ • Authentication token management                          │
+└─────────────────────────────────────────────────────────────┘
+           ↓ HTTP Request
+┌─────────────────────────────────────────────────────────────┐
+│                    Network Layer                           │
+├─────────────────────────────────────────────────────────────┤
+│ • Fetch API / XMLHttpRequest                              │
+│ • HTTP protocol handling                                   │
+│ • Network connectivity and timeouts                       │
+└─────────────────────────────────────────────────────────────┘
+           ↓ Network Request
+┌─────────────────────────────────────────────────────────────┐
+│                    Backend API Server                      │
+├─────────────────────────────────────────────────────────────┤
+│ • Route handling and business logic                        │
+│ • Database operations and data processing                  │
+│ • Authentication and authorization                         │
+│ • Response formatting (JSON/XML/etc.)                     │
+└─────────────────────────────────────────────────────────────┘
+           ↓ Response Data
+┌─────────────────────────────────────────────────────────────┐
+│                   Response Processing                      │
+├─────────────────────────────────────────────────────────────┤
+│ Success Response         │ Error Response                  │
+│ • Data parsing          │ • Error classification          │
+│ • Type casting          │ • Status code handling          │
+ │ • State updates         │ • User-friendly messages        │
+│ • UI re-rendering       │ • Retry mechanisms              │
+└─────────────────────────────────────────────────────────────┘
 
-```javascript
-// services/userService.js
-import apiClient from './api';
+HTTP Methods และการใช้งาน:
+┌─────────────────────────────────────────────────────────────┐
+│                    HTTP Methods Usage                      │
+├─────────────────────────────────────────────────────────────┤
+│ GET    → ดึงข้อมูล (Read operations)                        │
+│ POST   → สร้างข้อมูลใหม่ (Create operations)                │
+│ PUT    → อัพเดทข้อมูลทั้งหมด (Full update)                    │
+│ PATCH  → อัพเดทข้อมูลบางส่วน (Partial update)                │
+│ DELETE → ลบข้อมูล (Delete operations)                       │
+└─────────────────────────────────────────────────────────────┘
+```
 
+## 2. Service Modules (TypeScript Implementation)
+
+```tsx
+// services/userService.ts - User-related API operations
+import apiClient, { type ApiResponse } from './api';
+
+// Type definitions สำหรับ User data structures
+interface User {
+  id: number;                       // Unique user identifier
+  name: string;                     // User's full name
+  email: string;                    // User's email address
+  role: UserRole;                   // User's role in system
+  phone?: string;                   // Optional phone number
+  address?: string;                 // Optional address
+  avatar?: string;                  // Optional avatar image URL
+  isActive: boolean;                // Account status
+  createdAt: string;               // Account creation date
+  updatedAt: string;               // Last update date
+  permissions?: string[];           // Optional permissions array
+}
+
+// Enum สำหรับ user roles
+type UserRole = 'admin' | 'user' | 'moderator' | 'guest';
+
+// Interface สำหรับ pagination parameters
+interface PaginationParams {
+  page?: number;                    // Page number (default: 1)
+  limit?: number;                   // Items per page (default: 10)
+  sort?: string;                    // Sort field
+  order?: 'asc' | 'desc';          // Sort order
+}
+
+// Interface สำหรับ user search/filter parameters
+interface UserFilters extends PaginationParams {
+  search?: string;                  // Search term
+  role?: UserRole;                  // Filter by role
+  isActive?: boolean;               // Filter by status
+  createdAfter?: string;           // Filter by creation date
+  createdBefore?: string;          // Filter by creation date
+}
+
+// Interface สำหรับ user creation data
+interface CreateUserData {
+  name: string;                     // Required: user name
+  email: string;                    // Required: user email
+  role: UserRole;                   // Required: user role
+  phone?: string;                   // Optional: phone number
+  address?: string;                 // Optional: address
+  password?: string;                // Optional: initial password
+}
+
+// Interface สำหรับ user update data
+interface UpdateUserData {
+  name?: string;                    // Optional: updated name
+  email?: string;                   // Optional: updated email
+  role?: UserRole;                  // Optional: updated role
+  phone?: string;                   // Optional: updated phone
+  address?: string;                 // Optional: updated address
+  isActive?: boolean;               // Optional: updated status
+}
+
+// Interface สำหรับ paginated user response
+interface UserListResponse {
+  data: User[];                     // Array of users
+  pagination: {                     // Pagination metadata
+    page: number;                   // Current page
+    limit: number;                  // Items per page
+    total: number;                  // Total items
+    totalPages: number;             // Total pages
+  };
+  filters?: UserFilters;            // Applied filters
+}
+
+// User Service Object พร้อม TypeScript types
 export const userService = {
-  // Get all users with pagination and filtering
-  async getUsers(params = {}) {
-    const queryString = new URLSearchParams({
-      page: 1,
-      limit: 10,
-      ...params
+  // ดึงรายการ users พร้อม pagination และ filtering
+  async getUsers(params: UserFilters = {}): Promise<UserListResponse> {
+    const queryParams = new URLSearchParams({  // สร้าง URL parameters
+      page: '1',                              // Default page
+      limit: '10',                            // Default limit
+      ...Object.entries(params).reduce((acc, [key, value]) => {
+        if (value !== undefined && value !== '') {
+          acc[key] = String(value);           // แปลงเป็น string สำหรับ URL
+        }
+        return acc;
+      }, {} as Record<string, string>)
     }).toString();
     
-    return apiClient.get(`/users?${queryString}`);
+    return apiClient.get<UserListResponse>(`/users?${queryParams}`);
   },
 
-  // Get user by ID
-  async getUserById(id) {
-    return apiClient.get(`/users/${id}`);
+  // ดึงข้อมูล user โดยใช้ ID
+  async getUserById(id: number | string): Promise<User> {
+    return apiClient.get<User>(`/users/${id}`);  // Type-safe response
   },
 
-  // Create new user
-  async createUser(userData) {
-    return apiClient.post('/users', userData);
+  // สร้าง user ใหม่
+  async createUser(userData: CreateUserData): Promise<User> {
+    return apiClient.post<User>('/users', userData); // ส่งข้อมูล user ใหม่
   },
 
-  // Update user
-  async updateUser(id, userData) {
-    return apiClient.put(`/users/${id}`, userData);
+  // อัพเดท user ทั้งหมด (full update)
+  async updateUser(id: number | string, userData: UpdateUserData): Promise<User> {
+    return apiClient.put<User>(`/users/${id}`, userData); // อัพเดทข้อมูลทั้งหมด
   },
 
-  // Partial update user
-  async patchUser(id, updates) {
-    return apiClient.patch(`/users/${id}`, updates);
+  // อัพเดท user บางส่วน (partial update)
+  async patchUser(id: number | string, updates: Partial<UpdateUserData>): Promise<User> {
+    return apiClient.patch<User>(`/users/${id}`, updates); // อัพเดทเฉพาะฟิลด์ที่ส่งมา
   },
 
-  // Delete user
-  async deleteUser(id) {
-    return apiClient.delete(`/users/${id}`);
+  // ลบ user
+  async deleteUser(id: number | string): Promise<{ success: boolean; message: string }> {
+    return apiClient.delete(`/users/${id}`);     // ลบ user จากระบบ
   },
 
-  // Get user profile
-  async getProfile() {
-    return apiClient.get('/users/profile');
+  // ดึงข้อมูล profile ของ user ที่ login อยู่
+  async getProfile(): Promise<User> {
+    return apiClient.get<User>('/users/profile'); // ดึงข้อมูล current user
   },
 
-  // Update user profile
-  async updateProfile(profileData) {
-    return apiClient.put('/users/profile', profileData);
+  // อัพเดท profile ของ user ที่ login อยู่
+  async updateProfile(profileData: UpdateUserData): Promise<User> {
+    return apiClient.put<User>('/users/profile', profileData); // อัพเดท current user
   },
 
-  // Upload user avatar
-  async uploadAvatar(file) {
-    return apiClient.uploadFile('/users/avatar', file);
+  // อัพโหลด avatar รูปภาพ
+  async uploadAvatar(file: File): Promise<{ avatarUrl: string; message: string }> {
+    return apiClient.uploadFile('/users/avatar', file); // อัพโหลดรูป avatar
   },
 
-  // Search users
-  async searchUsers(searchTerm, filters = {}) {
-    const params = {
-      search: searchTerm,
-      ...filters
+  // ค้นหา users ด้วย search term และ filters
+  async searchUsers(
+    searchTerm: string, 
+    filters: Omit<UserFilters, 'search'> = {} // ไม่รวม search ใน filters
+  ): Promise<UserListResponse> {
+    const params: UserFilters = {
+      search: searchTerm,                     // เพิ่ม search term
+      ...filters                              // รวม filters อื่นๆ
     };
     
-    const queryString = new URLSearchParams(params).toString();
-    return apiClient.get(`/users/search?${queryString}`);
+    const queryString = new URLSearchParams(
+      Object.entries(params).reduce((acc, [key, value]) => {
+        if (value !== undefined && value !== '') {
+          acc[key] = String(value);           // แปลงเป็น string
+        }
+        return acc;
+      }, {} as Record<string, string>)
+    ).toString();
+    
+    return apiClient.get<UserListResponse>(`/users/search?${queryString}`);
+  },
+
+  // ดึงรายการ users ที่มี role เฉพาะ
+  async getUsersByRole(role: UserRole, params: PaginationParams = {}): Promise<UserListResponse> {
+    return this.getUsers({ ...params, role }); // ใช้ getUsers พร้อม role filter
+  },
+
+  // เปลี่ยน status ของ user (activate/deactivate)
+  async toggleUserStatus(id: number | string): Promise<User> {
+    return apiClient.patch<User>(`/users/${id}/toggle-status`, {}); // Toggle active status
   }
 };
 ```
 
-```javascript
-// services/authService.js
-import apiClient from './api';
+```tsx
+// services/authService.ts - Authentication-related API operations
+import apiClient, { type ApiResponse } from './api';
+import { type User, type UserRole } from './userService';
 
+// Type definitions สำหรับ Authentication data
+interface LoginCredentials {
+  email: string;                    // User's email for login
+  password: string;                 // User's password
+  rememberMe?: boolean;             // Optional remember me option
+}
+
+// Interface สำหรับ registration data
+interface RegisterData {
+  name: string;                     // Required: full name
+  email: string;                    // Required: email address
+  password: string;                 // Required: password
+  confirmPassword: string;          // Required: password confirmation
+  phone?: string;                   // Optional: phone number
+  acceptTerms: boolean;             // Required: terms acceptance
+}
+
+// Interface สำหรับ login response
+interface LoginResponse {
+  success: boolean;                 // Login success status
+  token: string;                    // JWT authentication token
+  refreshToken: string;             // Refresh token for renewal
+  user: User;                       // User information
+  expiresIn: number;               // Token expiration time (seconds)
+  message?: string;                 // Optional success message
+}
+
+// Interface สำหรับ token refresh response
+interface TokenRefreshResponse {
+  token: string;                    // New JWT token
+  refreshToken: string;             // New refresh token
+  expiresIn: number;               // New expiration time
+}
+
+// Interface สำหรับ password reset request
+interface PasswordResetRequest {
+  email: string;                    // Email for password reset
+}
+
+// Interface สำหรับ password reset confirmation
+interface PasswordResetData {
+  token: string;                    // Reset token from email
+  password: string;                 // New password
+  confirmPassword: string;          // Password confirmation
+}
+
+// Interface สำหรับ email verification
+interface EmailVerificationData {
+  token: string;                    // Verification token from email
+}
+
+// Interface สำหรับ auth status response
+interface AuthStatusResponse {
+  isAuthenticated: boolean;         // Authentication status
+  user: User | null;               // User data if authenticated
+  permissions: string[];            // User permissions
+}
+
+// Token management utilities
+class TokenManager {
+  private static readonly TOKEN_KEY = 'authToken';
+  private static readonly REFRESH_TOKEN_KEY = 'refreshToken';
+  private static readonly EXPIRY_KEY = 'tokenExpiry';
+
+  // เก็บ authentication tokens
+  static setTokens(token: string, refreshToken: string, expiresIn: number): void {
+    localStorage.setItem(this.TOKEN_KEY, token);          // เก็บ access token
+    localStorage.setItem(this.REFRESH_TOKEN_KEY, refreshToken); // เก็บ refresh token
+    
+    const expiryTime = Date.now() + (expiresIn * 1000);  // คำนวณเวลาหมดอายุ
+    localStorage.setItem(this.EXPIRY_KEY, expiryTime.toString());
+  }
+
+  // ดึง access token
+  static getToken(): string | null {
+    return localStorage.getItem(this.TOKEN_KEY);
+  }
+
+  // ดึง refresh token
+  static getRefreshToken(): string | null {
+    return localStorage.getItem(this.REFRESH_TOKEN_KEY);
+  }
+
+  // ตรวจสอบว่า token หมดอายุหรือยัง
+  static isTokenExpired(): boolean {
+    const expiry = localStorage.getItem(this.EXPIRY_KEY);
+    if (!expiry) return true;
+    
+    return Date.now() > parseInt(expiry);               // เปรียบเทียบเวลาปัจจุบัน
+  }
+
+  // ลบ tokens ทั้งหมด
+  static clearTokens(): void {
+    localStorage.removeItem(this.TOKEN_KEY);            // ลบ access token
+    localStorage.removeItem(this.REFRESH_TOKEN_KEY);    // ลบ refresh token
+    localStorage.removeItem(this.EXPIRY_KEY);           // ลบเวลาหมดอายุ
+  }
+}
+
+// Authentication Service พร้อม comprehensive TypeScript types
 export const authService = {
-  // User login
-  async login(credentials) {
-    const response = await apiClient.post('/auth/login', credentials);
+  // User login พร้อม token management
+  async login(credentials: LoginCredentials): Promise<LoginResponse> {
+    const response = await apiClient.post<LoginResponse>('/auth/login', credentials);
     
-    // Store token in localStorage
-    if (response.token) {
-      localStorage.setItem('authToken', response.token);
+    // เก็บ authentication tokens ใน localStorage
+    if (response.success && response.token) {
+      TokenManager.setTokens(
+        response.token,                       // Access token
+        response.refreshToken,                // Refresh token
+        response.expiresIn                    // Expiration time
+      );
     }
     
     return response;
   },
 
-  // User registration
-  async register(userData) {
-    return apiClient.post('/auth/register', userData);
+  // User registration พร้อม validation
+  async register(userData: RegisterData): Promise<ApiResponse<{ user: User; message: string }>> {
+    // Validate password confirmation
+    if (userData.password !== userData.confirmPassword) {
+      throw new Error('Passwords do not match');
+    }
+    
+    const { confirmPassword, ...registrationData } = userData; // ลบ confirmPassword
+    
+    return apiClient.post('/auth/register', registrationData);
   },
 
-  // User logout
-  async logout() {
+  // User logout พร้อม token cleanup
+  async logout(): Promise<void> {
     try {
-      await apiClient.post('/auth/logout');
+      // แจ้ง server ให้ invalidate token
+      await apiClient.post('/auth/logout', {
+        refreshToken: TokenManager.getRefreshToken()     // ส่ง refresh token
+      });
+    } catch (error) {
+      console.warn('Logout API call failed:', error);   // Log warning แต่ไม่ throw error
     } finally {
-      // Clear token regardless of API response
-      localStorage.removeItem('authToken');
+      // ลบ tokens ทั้งหมดไม่ว่า API จะสำเร็จหรือไม่
+      TokenManager.clearTokens();
     }
   },
 
-  // Refresh token
-  async refreshToken() {
-    const response = await apiClient.post('/auth/refresh');
+  // Token refresh พร้อม automatic retry
+  async refreshToken(): Promise<TokenRefreshResponse> {
+    const refreshToken = TokenManager.getRefreshToken();
     
+    if (!refreshToken) {
+      throw new Error('No refresh token available');    // ไม่มี refresh token
+    }
+    
+    const response = await apiClient.post<TokenRefreshResponse>('/auth/refresh', {
+      refreshToken                                      // ส่ง current refresh token
+    });
+    
+    // อัพเดท tokens ใหม่
     if (response.token) {
-      localStorage.setItem('authToken', response.token);
+      TokenManager.setTokens(
+        response.token,                               // New access token
+        response.refreshToken,                        // New refresh token
+        response.expiresIn                            // New expiration
+      );
     }
     
     return response;
   },
 
-  // Forgot password
-  async forgotPassword(email) {
-    return apiClient.post('/auth/forgot-password', { email });
+  // Forgot password request
+  async forgotPassword(email: string): Promise<ApiResponse<{ message: string }>> {
+    return apiClient.post('/auth/forgot-password', { email }); // ส่ง email สำหรับ reset
   },
 
-  // Reset password
-  async resetPassword(token, newPassword) {
-    return apiClient.post('/auth/reset-password', {
-      token,
-      password: newPassword
+  // Reset password พร้อม validation
+  async resetPassword(resetData: PasswordResetData): Promise<ApiResponse<{ message: string }>> {
+    // Validate password confirmation
+    if (resetData.password !== resetData.confirmPassword) {
+      throw new Error('Passwords do not match');
+    }
+    
+    const { confirmPassword, ...requestData } = resetData;  // ลบ confirmPassword
+    
+    return apiClient.post('/auth/reset-password', requestData);
+  },
+
+  // Email verification
+  async verifyEmail(verificationData: EmailVerificationData): Promise<ApiResponse<{ message: string }>> {
+    return apiClient.post('/auth/verify-email', verificationData); // ยืนยัน email
+  },
+
+  // Get current authenticated user info
+  async getCurrentUser(): Promise<User> {
+    return apiClient.get<User>('/auth/me');             // ดึงข้อมูล current user
+  },
+
+  // Check authentication status
+  async checkAuthStatus(): Promise<AuthStatusResponse> {
+    try {
+      // ตรวจสอบว่ามี token และยังไม่หมดอายุ
+      if (!TokenManager.getToken() || TokenManager.isTokenExpired()) {
+        return {
+          isAuthenticated: false,
+          user: null,
+          permissions: []
+        };
+      }
+      
+      const user = await this.getCurrentUser();         // ดึงข้อมูล user จาก server
+      
+      return {
+        isAuthenticated: true,
+        user,
+        permissions: user.permissions || []
+      };
+    } catch (error) {
+      // Token อาจจะ invalid หรือ expired
+      TokenManager.clearTokens();
+      return {
+        isAuthenticated: false,
+        user: null,
+        permissions: []
+      };
+    }
+  },
+
+  // Change password สำหรับ authenticated user
+  async changePassword(
+    currentPassword: string, 
+    newPassword: string, 
+    confirmPassword: string
+  ): Promise<ApiResponse<{ message: string }>> {
+    // Validate password confirmation
+    if (newPassword !== confirmPassword) {
+      throw new Error('New passwords do not match');
+    }
+    
+    return apiClient.post('/auth/change-password', {
+      currentPassword,                                  // รหัสผ่านปัจจุบัน
+      newPassword                                       // รหัสผ่านใหม่
     });
-  },
-
-  // Verify email
-  async verifyEmail(token) {
-    return apiClient.post('/auth/verify-email', { token });
-  },
-
-  // Get current user info
-  async getCurrentUser() {
-    return apiClient.get('/auth/me');
   }
 };
+
+// Export TokenManager สำหรับใช้ใน component อื่น
+export { TokenManager };
 ```
 
-## 3. Custom Hooks for API Operations
+## 3. Custom Hooks for API Operations (TypeScript Implementation)
 
-```javascript
-// hooks/useApi.js
-import { useState, useCallback } from 'react';
+```tsx
+// hooks/useApi.ts - Generic API hook สำหรับ API operations
+import { useState, useCallback, useRef } from 'react';
 import { ApiError } from '../services/api';
 
-export const useApi = (apiFunction) => {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
+// Type definitions สำหรับ API hook state
+interface ApiState<T> {
+  data: T | null;                       // Response data
+  loading: boolean;                     // Loading state
+  error: ApiErrorState | null;          // Error state
+}
 
-  const execute = useCallback(async (...args) => {
-    try {
-      setLoading(true);
-      setError(null);
-      
-      const response = await apiFunction(...args);
-      setData(response);
-      return response;
-    } catch (err) {
-      const errorMessage = err instanceof ApiError 
-        ? err.message 
-        : 'An unexpected error occurred';
-      
-      setError({
-        message: errorMessage,
-        status: err.status || 0,
-        data: err.data || null
-      });
-      
-      throw err;
-    } finally {
-      setLoading(false);
+// Interface สำหรับ error state
+interface ApiErrorState {
+  message: string;                      // Human-readable error message
+  status: number;                       // HTTP status code
+  data: any;                           // Additional error data
+  code?: string;                       // Error code for specific handling
+}
+
+// Type สำหรับ API function
+type ApiFunction<T, Args extends any[] = any[]> = (...args: Args) => Promise<T>;
+
+// Interface สำหรับ useApi return value
+interface UseApiReturn<T, Args extends any[]> {
+  data: T | null;                       // Current data
+  loading: boolean;                     // Loading status
+  error: ApiErrorState | null;          // Error information
+  execute: (...args: Args) => Promise<T>; // Function to execute API call
+  reset: () => void;                    // Function to reset state
+  cancel: () => void;                   // Function to cancel ongoing request
+  isStale: boolean;                     // Whether data might be outdated
+}
+
+// Custom API Hook พร้อม TypeScript generics
+export const useApi = <T, Args extends any[] = any[]>(
+  apiFunction: ApiFunction<T, Args>     // API function to wrap
+): UseApiReturn<T, Args> => {
+  // State management พร้อม proper types
+  const [state, setState] = useState<ApiState<T>>({
+    data: null,                         // เริ่มต้นด้วย null data
+    loading: false,                     // ไม่ได้ loading
+    error: null                         // ไม่มี error
+  });
+
+  // Ref สำหรับ cancel functionality
+  const cancelTokenRef = useRef<AbortController | null>(null);
+  const isStaleRef = useRef<boolean>(false);
+
+  // Execute function พร้อม comprehensive error handling
+  const execute = useCallback(
+    async (...args: Args): Promise<T> => {
+      try {
+        // Cancel previous request ถ้ายังมีอยู่
+        if (cancelTokenRef.current) {
+          cancelTokenRef.current.abort();
+        }
+
+        // สร้าง cancel token ใหม่
+        cancelTokenRef.current = new AbortController();
+
+        setState(prev => ({             // อัพเดท state เป็น loading
+          ...prev,
+          loading: true,
+          error: null                   // Clear previous errors
+        }));
+
+        isStaleRef.current = false;     // รีเซ็ต stale flag
+
+        // Execute API function พร้อม arguments
+        const response: T = await apiFunction(...args);
+
+        // ตรวจสอบว่า request ยังไม่ถูก cancel
+        if (!cancelTokenRef.current?.signal.aborted) {
+          setState({
+            data: response,             // เก็บ response data
+            loading: false,             // หยุด loading
+            error: null                 // Clear error
+          });
+        }
+
+        return response;                // Return response data
+      } catch (err) {
+        // ตรวจสอบว่าเป็น cancellation
+        if (err instanceof Error && err.name === 'AbortError') {
+          return Promise.reject(err);   // Don't update state for cancelled requests
+        }
+
+        // จัดการ error types
+        let errorState: ApiErrorState;
+        
+        if (err instanceof ApiError) {
+          errorState = {               // API Error
+            message: err.message,
+            status: err.status,
+            data: err.data,
+            code: err.data?.code
+          };
+        } else if (err instanceof TypeError && err.message.includes('fetch')) {
+          errorState = {               // Network Error
+            message: 'Network connection failed',
+            status: 0,
+            data: null,
+            code: 'NETWORK_ERROR'
+          };
+        } else {
+          errorState = {               // Unknown Error
+            message: err instanceof Error ? err.message : 'An unexpected error occurred',
+            status: 0,
+            data: null,
+            code: 'UNKNOWN_ERROR'
+          };
+        }
+
+        setState({
+          data: null,                   // Clear data on error
+          loading: false,               // หยุด loading
+          error: errorState             // Set error information
+        });
+
+        isStaleRef.current = true;      // Mark data as stale
+        throw err;                      // Re-throw for caller handling
+      } finally {
+        cancelTokenRef.current = null;  // Clear cancel token reference
+      }
+    },
+    [apiFunction]                     // Dependency on API function
+  );
+
+  // Reset function สำหรับ clearing state
+  const reset = useCallback((): void => {
+    // Cancel ongoing request
+    if (cancelTokenRef.current) {
+      cancelTokenRef.current.abort();
+      cancelTokenRef.current = null;
     }
-  }, [apiFunction]);
 
-  const reset = useCallback(() => {
-    setData(null);
-    setError(null);
-    setLoading(false);
+    setState({                        // รีเซ็ต state เป็น initial
+      data: null,
+      loading: false,
+      error: null
+    });
+
+    isStaleRef.current = false;       // Reset stale flag
   }, []);
 
+  // Cancel function สำหรับ aborting ongoing requests
+  const cancel = useCallback((): void => {
+    if (cancelTokenRef.current) {
+      cancelTokenRef.current.abort(); // Abort current request
+      cancelTokenRef.current = null;
+      
+      setState(prev => ({            // Update loading state
+        ...prev,
+        loading: false
+      }));
+    }
+  }, []);
+
+  // Return hook interface
   return {
-    data,
-    loading,
-    error,
-    execute,
-    reset
+    data: state.data,               // Current data
+    loading: state.loading,         // Loading status
+    error: state.error,             // Error information
+    execute,                        // Execute function
+    reset,                          // Reset function
+    cancel,                         // Cancel function
+    isStale: isStaleRef.current     // Stale data indicator
   };
 };
 ```
 
-```javascript
-// hooks/useFetch.js
-import { useState, useEffect, useCallback } from 'react';
+```tsx
+// hooks/useFetch.ts - Advanced data fetching hook
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { ApiError } from '../services/api';
 
-export const useFetch = (apiFunction, dependencies = [], options = {}) => {
-  const [data, setData] = useState(options.initialData || null);
-  const [loading, setLoading] = useState(!options.lazy);
-  const [error, setError] = useState(null);
-  const [lastFetch, setLastFetch] = useState(null);
+// Interface สำหรับ useFetch options
+interface UseFetchOptions<T> {
+  initialData?: T | null;              // Initial data value
+  lazy?: boolean;                      // Whether to fetch immediately
+  refetchInterval?: number;            // Auto-refetch interval (ms)
+  cacheTime?: number;                  // Cache duration (ms)
+  staleTime?: number;                  // Time until data becomes stale (ms)
+  enabled?: boolean;                   // Whether fetching is enabled
+  onSuccess?: (data: T) => void;       // Success callback
+  onError?: (error: ApiErrorState) => void; // Error callback
+  retryCount?: number;                 // Number of retry attempts
+  retryDelay?: number;                 // Delay between retries (ms)
+}
 
-  const fetchData = useCallback(async (...args) => {
-    try {
-      setLoading(true);
-      setError(null);
-      
-      const response = await apiFunction(...args);
-      setData(response);
-      setLastFetch(new Date());
-      return response;
-    } catch (err) {
-      const errorMessage = err instanceof ApiError 
-        ? err.message 
-        : 'An unexpected error occurred';
-      
-      setError({
-        message: errorMessage,
-        status: err.status || 0,
-        data: err.data || null
-      });
-      
-      throw err;
-    } finally {
-      setLoading(false);
-    }
-  }, [apiFunction]);
+// Interface สำหรับ fetch state
+interface FetchState<T> {
+  data: T | null;                      // Fetched data
+  loading: boolean;                    // Loading status
+  error: ApiErrorState | null;         // Error information
+  isFetching: boolean;                 // Whether actively fetching
+  isStale: boolean;                    // Whether data is stale
+  lastFetch: Date | null;             // Last successful fetch time
+}
 
-  const refetch = useCallback(() => {
+// Interface สณหรับ useFetch return value
+interface UseFetchReturn<T> extends FetchState<T> {
+  refetch: () => Promise<T>;           // Manual refetch function
+  cancel: () => void;                  // Cancel ongoing fetch
+  reset: () => void;                   // Reset to initial state
+}
+
+// Advanced Fetch Hook พร้อม caching และ auto-refetch
+export const useFetch = <T, Args extends any[] = any[]>(
+  apiFunction: (...args: Args) => Promise<T>, // API function to call
+  dependencies: Args = [] as any,             // Dependencies for auto-fetch
+  options: UseFetchOptions<T> = {}            // Configuration options
+): UseFetchReturn<T> => {
+  // Extract options พร้อม defaults
+  const {
+    initialData = null,
+    lazy = false,
+    refetchInterval,
+    cacheTime = 5 * 60 * 1000,        // 5 minutes default cache
+    staleTime = 1 * 60 * 1000,         // 1 minute default stale time
+    enabled = true,
+    onSuccess,
+    onError,
+    retryCount = 0,
+    retryDelay = 1000
+  } = options;
+
+  // State management
+  const [state, setState] = useState<FetchState<T>>({
+    data: initialData,                   // เริ่มต้นด้วย initial data
+    loading: !lazy && enabled,           // Loading ถ้าไม่เป็น lazy mode
+    error: null,
+    isFetching: false,
+    isStale: false,
+    lastFetch: null
+  });
+
+  // Refs สำหรับ managing intervals and cancellation
+  const cancelTokenRef = useRef<AbortController | null>(null);
+  const intervalRef = useRef<NodeJS.Timeout | null>(null);
+  const retryTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const cacheRef = useRef<{ data: T; timestamp: number } | null>(null);
+  const currentRetryCount = useRef<number>(0);
+
+  // ตรวจสอบ cache validity
+  const isCacheValid = useCallback((): boolean => {
+    if (!cacheRef.current) return false;
+    
+    const now = Date.now();
+    const cacheAge = now - cacheRef.current.timestamp;
+    
+    return cacheAge < cacheTime;        // Cache ยังไม่หมดอายุ
+  }, [cacheTime]);
+
+  // ตรวจสอบ data staleness
+  const isDataStale = useCallback((): boolean => {
+    if (!state.lastFetch) return true;
+    
+    const now = Date.now();
+    const dataAge = now - state.lastFetch.getTime();
+    
+    return dataAge > staleTime;         // Data เก่ากว่า stale time
+  }, [state.lastFetch, staleTime]);
+
+  // Fetch data function พร้อม retry logic
+  const fetchData = useCallback(
+    async (...args: Args): Promise<T> => {
+      // ตรวจสอบ cache ก่อน
+      if (isCacheValid() && currentRetryCount.current === 0) {
+        const cachedData = cacheRef.current!.data;
+        setState(prev => ({
+          ...prev,
+          data: cachedData,
+          loading: false,
+          error: null,
+          isStale: isDataStale()
+        }));
+        return cachedData;
+      }
+
+      try {
+        // Cancel previous request
+        if (cancelTokenRef.current) {
+          cancelTokenRef.current.abort();
+        }
+
+        cancelTokenRef.current = new AbortController();
+
+        setState(prev => ({           // Set fetching state
+          ...prev,
+          isFetching: true,
+          error: null
+        }));
+
+        // Execute API call
+        const response: T = await apiFunction(...args);
+
+        if (!cancelTokenRef.current?.signal.aborted) {
+          const now = new Date();
+          
+          // Update cache
+          cacheRef.current = {
+            data: response,
+            timestamp: Date.now()
+          };
+
+          setState({
+            data: response,           // Set response data
+            loading: false,
+            error: null,
+            isFetching: false,
+            isStale: false,
+            lastFetch: now
+          });
+
+          currentRetryCount.current = 0; // Reset retry count
+
+          // Call success callback
+          if (onSuccess) {
+            onSuccess(response);
+          }
+        }
+
+        return response;
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') {
+          return Promise.reject(err);
+        }
+
+        // Handle errors พร้อม retry logic
+        let errorState: ApiErrorState;
+        
+        if (err instanceof ApiError) {
+          errorState = {
+            message: err.message,
+            status: err.status,
+            data: err.data,
+            code: err.data?.code
+          };
+        } else {
+          errorState = {
+            message: err instanceof Error ? err.message : 'Network error',
+            status: 0,
+            data: null,
+            code: 'FETCH_ERROR'
+          };
+        }
+
+        // Retry logic
+        if (currentRetryCount.current < retryCount) {
+          currentRetryCount.current++;
+          
+          retryTimeoutRef.current = setTimeout(() => {
+            fetchData(...args);       // Retry after delay
+          }, retryDelay * currentRetryCount.current); // Exponential backoff
+          
+          return Promise.reject(err);
+        }
+
+        setState(prev => ({
+          ...prev,
+          loading: false,
+          error: errorState,
+          isFetching: false,
+          isStale: true
+        }));
+
+        currentRetryCount.current = 0; // Reset retry count
+
+        // Call error callback
+        if (onError) {
+          onError(errorState);
+        }
+
+        throw err;
+      }
+    },
+    [apiFunction, isCacheValid, isDataStale, retryCount, retryDelay, onSuccess, onError]
+  );
+
+  // Manual refetch function
+  const refetch = useCallback((): Promise<T> => {
+    currentRetryCount.current = 0;    // Reset retry count
     return fetchData(...dependencies);
   }, [fetchData, dependencies]);
 
-  useEffect(() => {
-    if (!options.lazy && dependencies.every(dep => dep !== undefined)) {
-      fetchData(...dependencies);
+  // Cancel ongoing fetch
+  const cancel = useCallback((): void => {
+    if (cancelTokenRef.current) {
+      cancelTokenRef.current.abort();
+      cancelTokenRef.current = null;
     }
-  }, dependencies);
+    
+    if (retryTimeoutRef.current) {
+      clearTimeout(retryTimeoutRef.current);
+      retryTimeoutRef.current = null;
+    }
+
+    setState(prev => ({
+      ...prev,
+      loading: false,
+      isFetching: false
+    }));
+  }, []);
+
+  // Reset to initial state
+  const reset = useCallback((): void => {
+    cancel();                         // Cancel ongoing operations
+    cacheRef.current = null;          // Clear cache
+    currentRetryCount.current = 0;    // Reset retry count
+    
+    setState({
+      data: initialData,
+      loading: false,
+      error: null,
+      isFetching: false,
+      isStale: false,
+      lastFetch: null
+    });
+  }, [cancel, initialData]);
+
+  // Auto-fetch effect
+  useEffect(() => {
+    if (!enabled) return;
+    if (lazy) return;
+    if (!dependencies.every(dep => dep !== undefined)) return;
+
+    fetchData(...dependencies);
+  }, [enabled, lazy, fetchData, ...dependencies]);
+
+  // Auto-refetch interval effect
+  useEffect(() => {
+    if (!refetchInterval || !enabled) return;
+
+    intervalRef.current = setInterval(() => {
+      if (!state.isFetching) {        // ไม่ refetch ถ้ากำลัง fetching
+        fetchData(...dependencies);
+      }
+    }, refetchInterval);
+
+    return () => {
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+        intervalRef.current = null;
+      }
+    };
+  }, [refetchInterval, enabled, state.isFetching, fetchData, dependencies]);
+
+  // Cleanup effect
+  useEffect(() => {
+    return () => {
+      cancel();                       // Cleanup on unmount
+    };
+  }, [cancel]);
 
   return {
-    data,
-    loading,
-    error,
-    refetch,
-    lastFetch
+    ...state,                         // Spread current state
+    isStale: state.isStale || isDataStale(), // Update stale status
+    refetch,                          // Manual refetch
+    cancel,                           // Cancel function
+    reset                             // Reset function
   };
 };
+
+// Bonus: Infinite Query Hook สำหรับ pagination
+export const useInfiniteQuery = <T extends { pagination?: { hasNextPage?: boolean } }>(
+  apiFunction: (page: number, ...args: any[]) => Promise<T>,
+  dependencies: any[] = [],
+  options: UseFetchOptions<T[]> = {}
+) => {
+  const [pages, setPages] = useState<T[]>([]);    // Array of page data
+  const [hasNextPage, setHasNextPage] = useState<boolean>(true);
+  const [isFetchingNextPage, setIsFetchingNextPage] = useState<boolean>(false);
+  
+  const currentPageRef = useRef<number>(1);       // Track current page
+
+  // Fetch next page function
+  const fetchNextPage = useCallback(async (): Promise<T> => {
+    if (!hasNextPage || isFetchingNextPage) {
+      throw new Error('No more pages to fetch');
+    }
+
+    setIsFetchingNextPage(true);
+    
+    try {
+      const response = await apiFunction(currentPageRef.current, ...dependencies);
+      
+      setPages(prev => [...prev, response]);      // เพิ่ม page ใหม่
+      setHasNextPage(response.pagination?.hasNextPage ?? false);
+      currentPageRef.current++;
+      
+      return response;
+    } finally {
+      setIsFetchingNextPage(false);
+    }
+  }, [apiFunction, dependencies, hasNextPage, isFetchingNextPage]);
+
+  const reset = useCallback(() => {
+    setPages([]);                                 // Clear all pages
+    setHasNextPage(true);
+    setIsFetchingNextPage(false);
+    currentPageRef.current = 1;
+  }, []);
+
+  return {
+    data: pages,                                  // All pages data
+    hasNextPage,                                  // Whether more pages available
+    isFetchingNextPage,                          // Loading state for next page
+    fetchNextPage,                               // Function to fetch next page
+    reset                                        // Reset pagination
+  };
+};
+```
+
+### แผนผังการทำงาน Custom Hooks Architecture
+```
+Custom Hooks Data Flow:
+┌─────────────────────────────────────────────────────────────┐
+│                    React Component                          │
+├─────────────────────────────────────────────────────────────┤
+│ const { data, loading, error, execute } = useApi(apiFunc)   │
+│ const { data, refetch } = useFetch(apiFunc, [deps])        │
+└─────────────────────────────────────────────────────────────┘
+           ↓ Hook Call
+┌─────────────────────────────────────────────────────────────┐
+│                    Custom Hook Layer                       │
+├─────────────────────────────────────────────────────────────┤
+│ State Management:                                          │
+│ • useState() - data, loading, error states               │
+│ • useCallback() - memoized functions                      │
+│ • useRef() - cancel tokens, intervals                     │
+│ • useEffect() - auto-fetch, cleanup                       │
+│                                                            │
+│ Features:                                                  │
+│ • Request cancellation (AbortController)                  │
+│ • Caching (timestamp-based validation)                   │
+│ • Retry logic (exponential backoff)                      │
+│ • Auto-refetch (interval-based)                          │
+│ • Stale data detection                                    │
+└─────────────────────────────────────────────────────────────┘
+           ↓ API Call
+┌─────────────────────────────────────────────────────────────┐
+│                   Service Layer                            │
+├─────────────────────────────────────────────────────────────┤
+│ • userService.getUsers()                                  │
+│ • authService.login()                                     │
+│ • productService.search()                                │
+└─────────────────────────────────────────────────────────────┘
+           ↓ HTTP Request
+┌─────────────────────────────────────────────────────────────┐
+│                  API Client                               │
+├─────────────────────────────────────────────────────────────┤
+│ • Authentication header injection                         │
+│ • Request/response transformation                        │
+│ • Error handling and classification                      │
+└─────────────────────────────────────────────────────────────┘
+
+Hook Usage Patterns:
+┌─────────────────────────────────────────────────────────────┐
+│                    Hook Selection Guide                    │
+├─────────────────────────────────────────────────────────────┤
+│ useApi():                                                  │
+│ • Manual API calls (form submissions, button clicks)     │
+│ • One-time operations (create, update, delete)           │
+│ • User-triggered actions                                 │
+│                                                            │
+│ useFetch():                                                │
+│ • Auto-fetch data on component mount                     │
+│ • Data that depends on props/state                       │
+│ • Caching and background refresh needed                  │
+│                                                            │
+│ useInfiniteQuery():                                        │
+│ • Paginated data loading                                 │
+│ • Infinite scroll implementations                        │
+│ • Load more functionality                                │
+└─────────────────────────────────────────────────────────────┘
 ```
 
 ## 4. React Components with HTTP Requests
